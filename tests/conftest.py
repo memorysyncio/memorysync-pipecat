@@ -61,6 +61,15 @@ class MockMemorySync:
         self.recall_returns_empty = False
         self.quota_mode: Optional[str] = None
         self.delay_s = 0.0
+        #: Every add_turn answers this status while it is set (a lasting
+        #: refusal or a lasting outage).
+        self.add_turn_status: Optional[int] = None
+        #: False = the key has no project: a /v1/memory call without an
+        #: X-Project-ID header answers 400 PROJECT_ID_REQUIRED, as the server does.
+        self.key_has_project = True
+        #: False = the key lacks projects:read (a dashboard-made key, an
+        #: evaluation key): GET /org/projects answers 403, as the server does.
+        self.key_can_list_projects = True
 
     def seed(self, user_id: str, text: str) -> None:
         """A fact already in memory (as if extracted from an earlier call)."""
@@ -143,6 +152,25 @@ class MockMemorySync:
                 },
             )
 
+        # What a request model refuses (422) comes first. The fake is stricter
+        # than today's server on one point, on purpose: an empty user_id.
+        if not str(body.get("user_id") or "").strip():
+            return httpx.Response(422, json={"detail": "user_id must not be empty"})
+        context = body.get("context")
+        if context is not None and not (
+            isinstance(context, list)
+            and all(
+                isinstance(m, dict)
+                and isinstance(m.get("role"), str)
+                and isinstance(m.get("content"), str)
+                for m in context
+            )
+        ):
+            return httpx.Response(
+                422, json={"detail": "context must be a list of {role, content}"}
+            )
+        # ``context`` is for the extractor's eyes only: no fact is made from
+        # it and nothing of it is kept. Only ``text`` is looked at below.
         text = str(body.get("text") or "")
         speaker = body.get("speaker")
         metadata = body.get("metadata") if isinstance(body.get("metadata"), dict) else {}
@@ -200,8 +228,30 @@ class MockMemorySync:
         if quota is not None:
             return quota
 
+        if self.add_turn_status is not None and path == "/v1/memory/add_turn":
+            return httpx.Response(self.add_turn_status, json={"detail": "injected failure"})
+
         if method == "GET" and path == "/org/projects":
+            if not self.key_can_list_projects:
+                return httpx.Response(
+                    403, json={"detail": "Insufficient scope. Missing: projects:read"}
+                )
             return httpx.Response(200, json=[{"id": "proj_1", "tenant_id": self.tenant_id}])
+
+        if (
+            not self.key_has_project
+            and path.startswith("/v1/memory/")
+            and not request.headers.get("x-project-id")
+        ):
+            return httpx.Response(
+                400,
+                json={
+                    "detail": {
+                        "code": "PROJECT_ID_REQUIRED",
+                        "message": "X-Project-ID header is required for this endpoint",
+                    }
+                },
+            )
 
         body = json.loads(request.content.decode("utf-8") or "{}") if request.content else {}
 

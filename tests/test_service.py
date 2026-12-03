@@ -366,3 +366,187 @@ async def test_failed_send_releases_message_for_retry(mock, make_service):
 
     assert mock.add_turn_calls() == 2, "one retry, and never the assistant reply"
     assert [f["text"] for f in mock.facts()] == ["remember that I fly out of Hyderabad"]
+
+
+async def test_a_refused_send_is_sent_once_and_a_failing_one_three_times(mock, make_service):
+    """No storm: a refusal another try cannot cure (a key without write
+    scope) costs one request however many frames pass; an outage is tried
+    again with the next frames, three times at most."""
+    turn = [{"role": "user", "content": "remember that I fly out of Hyderabad"}]
+    service = make_service()
+    mock.add_turn_status = 403
+    for _ in range(4):
+        await drive(service, context_of(turn))
+        await asyncio.sleep(0.15)
+    assert mock.add_turn_calls() == 1
+
+    other = make_service(session_id="conv-43")
+    mock.add_turn_status = 503
+    for _ in range(5):
+        await drive(other, context_of(turn))
+        await asyncio.sleep(0.15)
+    mock.add_turn_status = None
+    assert mock.add_turn_calls() == 1 + 3
+    assert mock.facts() == []
+
+
+# ── a caller's utterance reaches the server whole ─────────────────────
+
+
+async def test_pieces_of_one_utterance_are_sent_joined(mock, make_service):
+    """A pause closes a user message. The piece that follows must not go out
+    alone: the run of user messages is one turn."""
+    service = make_service()
+    first = [{"role": "user", "content": "I'm allergic to"}]
+    await drive(service, context_of(first))
+    await drain(mock, calls=1)
+    both = first + [{"role": "user", "content": "peanuts and shellfish"}]
+    await drive(service, context_of(both))
+    await drain(mock, calls=2)
+    await asyncio.sleep(0.1)
+
+    sent = [b["text"] for b in mock.add_turn_bodies()]
+    assert sent == ["I'm allergic to", "I'm allergic to peanuts and shellfish"]
+    assert "peanuts and shellfish" not in sent, "a piece is never a turn of its own"
+
+    # The same context again sends nothing; a fresh service (a reconnect)
+    # sends the utterance once, joined, and the server knows it.
+    await drive(service, context_of(both))
+    await drive(make_service(), context_of(both))
+    await drain(mock, calls=3)
+    await asyncio.sleep(0.1)
+    assert [b["text"] for b in mock.add_turn_bodies()][2:] == [
+        "I'm allergic to peanuts and shellfish"
+    ]
+    assert mock.outcomes[-1] == "skipped_replay"
+
+
+async def test_the_question_before_a_turn_goes_along_as_context_only(mock, make_service):
+    service = make_service()
+    ctx = context_of([
+        {"role": "system", "content": "You are a helpful voice agent."},
+        {"role": "assistant", "content": "Which seat do you prefer?"},
+        {"role": "user", "content": "the window one, please"},
+    ])
+    await drive(service, ctx)
+    await drain(mock, calls=1)
+    await asyncio.sleep(0.1)
+
+    [body] = mock.add_turn_bodies()
+    assert body["text"] == "the window one, please" and body["role"] == "user"
+    assert body["context"] == [{"role": "assistant", "content": "Which seat do you prefer?"}]
+    # The assistant's words are never a turn and never a fact.
+    assert [f["text"] for f in mock.facts()] == ["the window one, please"]
+
+
+async def test_a_long_reply_is_cut_to_its_end_as_context(mock, make_service):
+    service = make_service()
+    reply = "blah " * 400 + "So which city are you flying to?"
+    ctx = context_of([
+        {"role": "assistant", "content": reply},
+        {"role": "user", "content": "to Lisbon on Friday"},
+    ])
+    await drive(service, ctx)
+    await drain(mock, calls=1)
+
+    [body] = mock.add_turn_bodies()
+    [context] = body["context"]
+    assert len(context["content"]) <= 1001
+    assert context["content"].endswith("So which city are you flying to?")
+
+
+# ── the context holds one memory block, not one per turn ──────────────
+
+
+async def test_the_memory_block_is_replaced_not_added_to(mock, make_service):
+    mock.seed("caller-1", "I love teal dashboards")
+    service = make_service()
+    ctx = context_of([
+        {"role": "system", "content": "You are a helpful voice agent."},
+        {"role": "user", "content": "what colours do I like?"},
+    ])
+    await drive(service, ctx)
+    ctx.set_messages(ctx.get_messages() + [
+        {"role": "assistant", "content": "You like teal."},
+        {"role": "user", "content": "and which dashboards do I use?"},
+    ])
+    await drive(service, ctx)
+
+    messages = ctx.get_messages()
+    blocks = [m for m in messages if "via MemorySync" in str(m.get("content"))]
+    assert len(blocks) == 1, "one block, the newest, not one per caller turn"
+    assert messages[1] == blocks[0]
+    assert [m["role"] for m in messages] == ["system", "system", "user", "assistant", "user"]
+
+
+async def test_no_header_value_hides_turns_or_lets_the_block_through(mock, make_service):
+    """The own block is told by its last line as well as its first: an empty
+    header must not switch capture off, and a header that begins with a
+    blank must not let the block be sent as the caller's words."""
+    mock.seed("caller-1", "I love teal dashboards")
+    for number, header in enumerate(("", "\n  Memories:")):
+        service = make_service(
+            session_id=f"conv-header-{number}",
+            params=MemorySyncMemoryService.InputParams(
+                system_prompt=header, add_as_system_message=False
+            ),
+        )
+        ctx = context_of([{"role": "user", "content": "what colours do I like?"}])
+        before = mock.add_turn_calls()
+        await drive(service, ctx)
+        await drain(mock, calls=before + 1)
+        await drive(service, ctx)  # the same context again, the block now in it
+        await asyncio.sleep(0.2)
+        sent = [b["text"] for b in mock.add_turn_bodies()][before:]
+        assert sent == ["what colours do I like?"], repr(header)
+
+
+# ── the two credential cases the fake used to hide ────────────────────
+
+
+async def test_a_key_that_cannot_list_projects_works_through_the_default_tenant(
+    mock, make_service
+):
+    """A dashboard-made key and an evaluation key get 403 from GET
+    /org/projects. The client then names the tenant "default", which the
+    server binds to the key's own tenant."""
+    mock.key_can_list_projects = False
+    mock.seed("caller-1", "I love teal dashboards")
+    service = make_service()
+    ctx = context_of([{"role": "user", "content": "what colours do I like?"}])
+    await drive(service, ctx)
+    await drain(mock, calls=1)
+
+    [body] = mock.add_turn_bodies()
+    assert body["tenant_id"] == "default"
+    assert any(m["role"] == "system" for m in ctx.get_messages())
+
+
+async def test_a_key_without_a_project_is_reported_once(mock, make_service):
+    """400 PROJECT_ID_REQUIRED is not swallowed in silence: one warning says
+    what to pass. With project_id= the same key works."""
+    from loguru import logger
+
+    warnings: List[str] = []
+    sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
+    turn = [{"role": "user", "content": "remember that I fly out of Hyderabad"}]
+    try:
+        mock.key_has_project = False
+        service = make_service()
+        await drive(service, context_of(turn))
+        await asyncio.sleep(0.3)
+        more = turn + [{"role": "user", "content": "and I land in Lisbon"}]
+        await drive(service, context_of(more))
+        await asyncio.sleep(0.3)
+    finally:
+        logger.remove(sink)
+
+    told = [w for w in warnings if "PROJECT_ID_REQUIRED" in w]
+    assert len(told) == 1 and "project_id=" in told[0]
+    assert mock.facts() == []
+
+    before = mock.add_turn_calls()
+    scoped = make_service(project_id="proj_0123456789abcdef")
+    await drive(scoped, context_of(turn))
+    await drain(mock, calls=before + 1)
+    assert [f["text"] for f in mock.facts()] == ["remember that I fly out of Hyderabad"]

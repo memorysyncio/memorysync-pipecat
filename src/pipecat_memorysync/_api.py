@@ -209,6 +209,7 @@ class AsyncV1Api:
         metadata: Optional[Dict[str, Any]] = None,
         source: str = "pipecat",
         sync_embed: bool = False,
+        context: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """Send one turn to fact extraction.
 
@@ -226,6 +227,13 @@ class AsyncV1Api:
         ``speaker`` + ``occurred_at`` + ``text`` identify the turn:
         sending the same turn again is recognised (``already_exists:
         true``) and not extracted twice.
+
+        ``context`` is the message or messages that came BEFORE the turn
+        (``[{"role": "assistant", "content": "Which seat do you prefer?"}]``).
+        The server shows it to the extractor so that an answer can be
+        understood; no fact is taken from it and nothing of it is stored. It
+        is not part of the turn's identity. A server that does not know the
+        field yet ignores it.
         """
         body: Dict[str, Any] = {
             "tenant_id": tenant_id,
@@ -242,6 +250,8 @@ class AsyncV1Api:
             body["occurred_at"] = occurred_at
         if metadata is not None:
             body["metadata"] = metadata
+        if context:
+            body["context"] = context
         return await self._request("POST", "/v1/memory/add_turn", json=body) or {}
 
     async def recall(

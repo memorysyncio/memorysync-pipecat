@@ -128,8 +128,27 @@ memory = MemorySyncMemoryService(
   stores only those, tagged with `session_id: "pipecat::<session>"`.
   Assistant replies are not sent — they are not stored as memories — and
   filler such as "ok" or "thanks" stores nothing.
+- One utterance is one turn. A voice aggregator closes a user message at
+  every pause; consecutive user messages are sent joined, and the piece that
+  follows a pause is never sent alone. (The first piece was already sent on
+  its own when it was the newest message.)
+- The assistant message before a turn goes along as `context` (its end, 1,000
+  characters at most), so an answer such as "the window one, please" can be
+  understood. It is never a turn: the server takes no fact from it and stores
+  nothing of it. Needs a MemorySync server that knows the field; an older one
+  ignores it.
+- The context holds one memory block at most: the block of an earlier turn is
+  replaced, not added to.
 - Idempotency seeds let the server recognise retries and reconnects: the same
-  turn is not extracted twice.
+  turn is not extracted twice. A send that failed is tried again with the
+  next frames, three times at most; a refusal another try cannot cure is
+  sent once.
+- **`project_id`.** A key made in the dashboard belongs to a project and
+  needs nothing more. A key WITHOUT a project is refused by the memory routes
+  (`400 PROJECT_ID_REQUIRED`) until you pass
+  `MemorySyncMemoryService(..., project_id="proj_...")`. The service says so
+  once, at warning level; it does the same for a key the server refuses
+  (401/403).
 - Free-tier quota exhaustion is silent by design (empty recall, accepted-but-
   skipped sends); evaluation keys surface strict `429`s instead.
 - The service is reusable across pipeline runs; call `await memory.aclose()`
@@ -139,7 +158,7 @@ memory = MemorySyncMemoryService(
 
 ```bash
 python -m venv venv && venv/Scripts/pip install -e . pipecat-ai pytest pytest-asyncio
-venv/Scripts/python -m pytest tests -q    # 19 tests, run via pipecat's official test harness
+venv/Scripts/python -m pytest tests -q    # 27 tests, run via pipecat's official test harness
 ```
 
 ## Docs
