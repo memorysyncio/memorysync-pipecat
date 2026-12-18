@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="https://pypi.org/project/pipecat-memorysync/"><img src="https://img.shields.io/pypi/v/pipecat-memorysync?label=pypi&color=black" alt="PyPI version"></a>
+  <a href="https://github.com/memorysyncio/memorysync-pipecat/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT license"></a>
   <a href="https://docs.memorysync.io/guides/pipecat"><img src="https://img.shields.io/badge/docs-memorysync-black" alt="Docs"></a>
 </p>
 
@@ -135,4 +136,4 @@ python -m pytest tests -q
 
 ## License
 
-MIT
+[MIT](https://github.com/memorysyncio/memorysync-pipecat/blob/main/LICENSE)
