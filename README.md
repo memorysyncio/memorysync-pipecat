@@ -32,7 +32,7 @@ MemorySync's memory engine runs as a managed service. This repository is the ope
 pip install pipecat-memorysync
 ```
 
-You need Python 3.11 or later, `pipecat-ai` 1.x and a MemorySync API key. [Create an account](https://app.memorysync.io/register) (there is a free plan), then create a key with read and write scopes under **Settings → API Keys**, inside a project.
+You need Python 3.11 or later, `pipecat-ai` 1.x and a MemorySync API key. [Create an account](https://app.memorysync.io/register) (there is a free plan), then create a key under **Settings → API Keys**, inside a project, with **Read** and **Write** permissions.
 
 ## Quickstart
 
@@ -58,7 +58,7 @@ pipeline = Pipeline([
 ])
 ```
 
-Take `user_id` from your own system, such as an account id or a phone number. A new id on every run starts from zero.
+Take `user_id` from your own system, such as an account id. A new id on every run starts from zero.
 
 ## Try it
 
@@ -81,7 +81,7 @@ python examples/foundational.py
 2. Disconnect and wait about 10 seconds. Facts are extracted in the background.
 3. Refresh the page, connect again and ask: "Do you remember anything about me?"
 
-On a slow home connection, raise `recall_timeout` while you develop.
+On a slow home connection, raise `recall_timeout` (to `6.0`, for example) while you develop.
 
 ## How it works
 
@@ -121,6 +121,7 @@ The service can be reused across pipeline runs. Call `await memory.aclose()` whe
 
 - [Pipecat guide](https://docs.memorysync.io/guides/pipecat): the full example, billing and troubleshooting
 - [Changelog](CHANGELOG.md) and [issues](https://github.com/memorysyncio/memorysync-pipecat/issues)
+- [Other integrations](https://memorysync.io/integrations) that share the same memory
 - Email: [rafay@memorysync.io](mailto:rafay@memorysync.io)
 
 ## Contributing
