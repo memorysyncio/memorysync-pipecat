@@ -1,39 +1,49 @@
-# memorysync-pipecat
+<p align="center">
+  <a href="https://memorysync.io">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/memorysyncio/.github/main/assets/logo-mark-white.png">
+      <img src="https://raw.githubusercontent.com/memorysyncio/.github/main/assets/logo-mark-black.png" alt="MemorySync" height="44">
+    </picture>
+  </a>
+</p>
 
-[MemorySync](https://memorysync.io) for [Pipecat](https://github.com/pipecat-ai/pipecat) —
-long-term memory for voice pipelines that never stalls a reply and never
-re-sends a turn it already sent. PyPI package: **`pipecat-memorysync`**.
+<h1 align="center">MemorySync for Pipecat</h1>
 
-Built and maintained by the [MemorySync](https://memorysync.io) team —
-MemorySync is our product, and this integration is actively maintained
-alongside it.
+<p align="center"><b>Long-term memory for Pipecat voice agents.</b></p>
 
-**Tested with Pipecat v1.8.1** (`pipecat-ai>=1.0.0,<2`).
+<p align="center">
+  <a href="https://pypi.org/project/pipecat-memorysync/"><img src="https://img.shields.io/pypi/v/pipecat-memorysync?label=pypi&color=black" alt="PyPI version"></a>
+  <a href="https://docs.memorysync.io/guides/pipecat"><img src="https://img.shields.io/badge/docs-memorysync-black" alt="Docs"></a>
+</p>
+
+<p align="center">
+  <a href="https://docs.memorysync.io/guides/pipecat">Documentation</a> ·
+  <a href="https://memorysync.io">Website</a> ·
+  <a href="https://x.com/memorysyncio">X</a>
+</p>
+
+Your voice agent remembers callers across calls. `pipecat-memorysync` is one frame processor. It recalls what a caller said before, under a strict time budget, and saves the facts they share now in the background.
+
+MemorySync's memory engine runs as a managed service. This repository is the open-source Pipecat integration for it.
+
+## Installation
 
 ```bash
 pip install pipecat-memorysync
-# or
-uv add pipecat-memorysync
 ```
 
-## Where it sits
+You need Python 3.11 or later, `pipecat-ai` 1.x and a MemorySync API key. [Create an account](https://app.memorysync.io/register) (there is a free plan), then create a key with read and write scopes under **Settings → API Keys**, inside a project.
 
-`MemorySyncMemoryService` is a `FrameProcessor`. Place it **between your
-context aggregator and your LLM service**:
+## Quickstart
 
-```
-transport.input() → stt → context_aggregator.user()
-    → MemorySyncMemoryService        ← enriches + captures here
-    → llm → tts → transport.output() → context_aggregator.assistant()
-```
+Put the service between the user context aggregator and the LLM:
 
 ```python
 from pipecat_memorysync import MemorySyncMemoryService
 
 memory = MemorySyncMemoryService(
-    api_key="ms_...",                 # or MEMORYSYNC_API_KEY env var
-    user_id="caller-42",              # stable end-user id
-    session_id="call-123",            # optional: scope to this call
+    api_key="ms_...",      # or set MEMORYSYNC_API_KEY
+    user_id="caller-42",   # a stable id for this caller
 )
 
 pipeline = Pipeline([
@@ -48,42 +58,18 @@ pipeline = Pipeline([
 ])
 ```
 
-Every `LLMContextFrame` that flows through is enriched with relevant memories
-(as a system message) and its **new** user turns are sent to fact extraction —
-then pushed on, enriched or not, on time.
+Take `user_id` from your own system, such as an account id or a phone number. A new id on every run starts from zero.
 
-## Design guarantees
+## Try it
 
-- **Budgeted recall.** Enrichment runs under a hard timeout (default
-  **1.2 s**). A slow or dead memory backend means an unenriched frame, never a
-  stalled voice reply.
-- **Immediate, loss-proof capture.** Every new user message is sent the
-  moment its frame passes — the current utterance is in flight BEFORE the
-  LLM replies, so a disconnect can never lose it. Filler filtering and fact
-  extraction happen server-side: only the durable facts in what the caller
-  said are stored as memories, not the turn text.
-- **Delta-only capture.** Only user messages *not seen before* are sent,
-  tracked by deterministic idempotency seeds; a retried turn is recognised
-  server-side and not extracted twice. Growing a 50-message context does not
-  re-send 50 messages per turn.
-- **Injection exclusion.** The memory block this service adds is never sent
-  back as a new turn.
-- **Graceful end, salvaged abort.** On `EndFrame`, queued sends get a bounded
-  window (3 s) to land before the pipeline stops — the caller's last words are
-  not lost. On `CancelFrame`, the frame is pushed first and sends get a brief
-  salvage window.
-- **Failure-proof.** HTTP errors, quota limits, and timeouts all degrade to
-  "no memories this turn". Nothing propagates into the pipeline.
-
-## Running the example
-
-A single-file voice agent that remembers callers across calls lives in
-[`examples/foundational.py`](examples/foundational.py):
+[`examples/foundational.py`](examples/foundational.py) is a complete voice agent built on Deepgram, OpenAI and Cartesia.
 
 ```bash
-uv add pipecat-memorysync "pipecat-ai[deepgram,cartesia,openai,silero,runner,webrtc]"
+git clone https://github.com/memorysyncio/memorysync-pipecat
+cd memorysync-pipecat
+pip install pipecat-memorysync "pipecat-ai[deepgram,cartesia,openai,silero,runner,webrtc]"
 
-export MEMORYSYNC_API_KEY=ms_...   # https://app.memorysync.io
+export MEMORYSYNC_API_KEY=ms_...
 export DEEPGRAM_API_KEY=...
 export CARTESIA_API_KEY=...
 export OPENAI_API_KEY=...
@@ -91,79 +77,60 @@ export OPENAI_API_KEY=...
 python examples/foundational.py
 ```
 
-Open `http://localhost:7860/client`, tell the bot your name and a preference,
-hang up, and connect again — it remembers.
+1. Open `http://localhost:7860/client`, connect and say: "My name is Alex and my favorite color is teal."
+2. Disconnect and wait about 10 seconds. Facts are extracted in the background.
+3. Refresh the page, connect again and ask: "Do you remember anything about me?"
 
-## Configuration (`InputParams`)
+On a slow home connection, raise `recall_timeout` while you develop.
 
-```python
-from pipecat_memorysync import MemorySyncMemoryService
+## How it works
 
-memory = MemorySyncMemoryService(
-    api_key="ms_...",
-    user_id="caller-42",
-    params=MemorySyncMemoryService.InputParams(
-        top_k=6,                  # memories injected per turn
-        recall_timeout=1.2,       # hard budget, seconds
-        add_as_system_message=True,
-        position=1,               # index where the memory block is inserted
-        min_prompt_chars=8,       # skip enrichment for shorter user prompts
-    ),
-)
-```
+- **Recall has a time budget.** By default a turn waits at most 1.2 seconds for memories. If they are late, the reply goes ahead without them.
+- **Only new caller turns are sent.** MemorySync extracts the durable facts and stores those, not the turn text. The assistant's last message goes along as context, so "the window one, please" makes sense. It is never stored.
+- **Every turn is sent right away.** It is on its way before the LLM replies. On `EndFrame`, pending sends get up to 3 seconds to finish. On `CancelFrame`, half a second.
+- **Retries are safe.** A retried turn is recognized and not processed twice.
+- **Errors stay out of the pipeline.** A timeout, an HTTP error or a plan limit means no memories for that turn. A rejected key is logged once as a warning.
 
-| Param | Default | Meaning |
+## Configuration
+
+`MemorySyncMemoryService(...)`
+
+| Option | Default | Description |
 | --- | --- | --- |
-| `top_k` | `6` | Memories injected per turn |
-| `recall_timeout` | `1.2` | Hard recall budget in seconds |
-| `system_prompt` | (guarded header) | Prefix line for the injected block; also the capture-exclusion marker |
-| `add_as_system_message` | `True` | Inject as `system` (else as a `user` message) |
-| `position` | `1` | Index in the message list where the block is inserted (`0` = first; the default lands right after your system prompt) |
-| `min_prompt_chars` | `8` | Skip recall for trivial prompts |
+| `user_id` | required | The caller. Memories are stored and recalled under this id. |
+| `api_key` | env `MEMORYSYNC_API_KEY` | Your MemorySync API key. |
+| `session_id` | random | Groups the facts from one call. |
+| `project_id` | none | Needed only when the key is not bound to a project. |
+| `base_url` | env `MEMORYSYNC_BASE_URL`, else `https://api.memorysync.io` | API address. |
+| `params` | defaults below | A `MemorySyncMemoryService.InputParams(...)`. |
 
-## Semantics worth knowing
+`MemorySyncMemoryService.InputParams(...)`
 
-- Only the caller's (**user**) turns are sent, as plain text with
-  `role: "user"`. The server extracts the durable facts they contain and
-  stores only those, tagged with `session_id: "pipecat::<session>"`.
-  Assistant replies are not sent — they are not stored as memories — and
-  filler such as "ok" or "thanks" stores nothing.
-- One utterance is one turn. A voice aggregator closes a user message at
-  every pause; consecutive user messages are sent joined, and the piece that
-  follows a pause is never sent alone. (The first piece was already sent on
-  its own when it was the newest message.)
-- The assistant message before a turn goes along as `context` (its end, 1,000
-  characters at most), so an answer such as "the window one, please" can be
-  understood. It is never a turn: the server takes no fact from it and stores
-  nothing of it. Needs a MemorySync server that knows the field; an older one
-  ignores it.
-- The context holds one memory block at most: the block of an earlier turn is
-  replaced, not added to.
-- Idempotency seeds let the server recognise retries and reconnects: the same
-  turn is not extracted twice. A send that failed is tried again with the
-  next frames, three times at most; a refusal another try cannot cure is
-  sent once.
-- **`project_id`.** A key made in the dashboard belongs to a project and
-  needs nothing more. A key WITHOUT a project is refused by the memory routes
-  (`400 PROJECT_ID_REQUIRED`) until you pass
-  `MemorySyncMemoryService(..., project_id="proj_...")`. The service says so
-  once, at warning level; it does the same for a key the server refuses
-  (401/403).
-- Free-tier quota exhaustion is silent by design (empty recall, accepted-but-
-  skipped sends); evaluation keys surface strict `429`s instead.
-- The service is reusable across pipeline runs; call `await memory.aclose()`
-  from application shutdown if you want an explicit flush + client close.
+| Option | Default | Description |
+| --- | --- | --- |
+| `top_k` | `6` | Memories recalled per turn, 1 to 20. |
+| `recall_timeout` | `1.2` | Seconds a turn waits for recall. |
+| `min_prompt_chars` | `8` | Skip recall for shorter messages. |
+| `position` | `1` | Where the memory block goes in the message list. `1` is right after your system prompt. |
+| `add_as_system_message` | `True` | Add the block as a `system` message. `False` adds it as a `user` message. |
+| `system_prompt` | built-in header | First line of the memory block. |
 
-## Development
+The service can be reused across pipeline runs. Call `await memory.aclose()` when your application shuts down.
+
+## Documentation and support
+
+- [Pipecat guide](https://docs.memorysync.io/guides/pipecat): the full example, billing and troubleshooting
+- [Changelog](CHANGELOG.md) and [issues](https://github.com/memorysyncio/memorysync-pipecat/issues)
+- Email: [rafay@memorysync.io](mailto:rafay@memorysync.io)
+
+## Contributing
+
+Issues and pull requests are welcome. Start with the [contributing guide](https://github.com/memorysyncio/.github/blob/main/CONTRIBUTING.md). To run the tests:
 
 ```bash
-python -m venv venv && venv/Scripts/pip install -e . pipecat-ai pytest pytest-asyncio
-venv/Scripts/python -m pytest tests -q    # 27 tests, run via pipecat's official test harness
+pip install -e . pytest pytest-asyncio
+python -m pytest tests -q
 ```
-
-## Docs
-
-Full guide: [docs.memorysync.io/guides/pipecat](https://docs.memorysync.io/guides/pipecat)
 
 ## License
 
