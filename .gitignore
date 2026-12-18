@@ -1,4 +1,9 @@
+# environments and secrets
+.env
+.venv/
 venv/
+
+# build and test output
 __pycache__/
 .pytest_cache/
 dist/
