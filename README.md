@@ -33,7 +33,7 @@ MemorySync's memory engine runs as a managed service. This repository is the ope
 pip install pipecat-memorysync
 ```
 
-You need Python 3.11 or later, `pipecat-ai` 1.x and a MemorySync API key. [Create an account](https://app.memorysync.io/register) (there is a free plan), then create a key under **Settings → API Keys**, inside a project, with **Read** and **Write** permissions.
+You need Python 3.11 or later, `pipecat-ai` 1.x and a MemorySync API key. [Create an account](https://app.memorysync.io/register) (there is a free plan), select a project in the dashboard header, then create a key on the **My API Keys** page with **Read** and **Write** selected.
 
 ## Quickstart
 
@@ -63,12 +63,12 @@ Take `user_id` from your own system, such as an account id. A new id on every ru
 
 ## Try it
 
-[`examples/foundational.py`](examples/foundational.py) is a complete voice agent built on Deepgram, OpenAI and Cartesia.
+[`examples/foundational.py`](examples/foundational.py) is a complete voice agent built on Deepgram, OpenAI and Cartesia. It needs `pipecat-ai` 1.3.0 or later.
 
 ```bash
 git clone https://github.com/memorysyncio/memorysync-pipecat
 cd memorysync-pipecat
-pip install pipecat-memorysync "pipecat-ai[deepgram,cartesia,openai,silero,runner,webrtc]"
+pip install pipecat-memorysync "pipecat-ai[deepgram,cartesia,openai,silero,runner,webrtc]>=1.3.0"
 
 export MEMORYSYNC_API_KEY=ms_...
 export DEEPGRAM_API_KEY=...
@@ -112,7 +112,7 @@ On a slow home connection, raise `recall_timeout` (to `6.0`, for example) while 
 | `top_k` | `6` | Memories recalled per turn, 1 to 20. |
 | `recall_timeout` | `1.2` | Seconds a turn waits for recall. |
 | `min_prompt_chars` | `8` | Skip recall for shorter messages. |
-| `position` | `1` | Where the memory block goes in the message list. `1` is right after your system prompt. |
+| `position` | `1` | Where the memory block goes in the context's message list. `1` is after the first message. |
 | `add_as_system_message` | `True` | Add the block as a `system` message. `False` adds it as a `user` message. |
 | `system_prompt` | built-in header | First line of the memory block. |
 
